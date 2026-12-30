@@ -83,7 +83,10 @@ private fun Accueil(club: Club, depot: Depot, maj: MiseAJour, nav: NavHostContro
     BackHandler(onglet != Onglet.CLASSEMENT) { onglet = Onglet.CLASSEMENT }
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(onglet.titre, maxLines = 1, overflow = TextOverflow.Ellipsis) }, actions = { MenuBase(club.base, depot, maj) })
+            TopAppBar(title = { Text(onglet.titre, maxLines = 1, overflow = TextOverflow.Ellipsis) }, actions = {
+                IconButton({ nav.aller("nouvelle") }) { Icon(Icons.Filled.Add, "Nouvelle partie") }
+                MenuBase(club.base, depot, maj)
+            })
         },
         bottomBar = {
             NavigationBar {
@@ -94,12 +97,6 @@ private fun Accueil(club: Club, depot: Depot, maj: MiseAJour, nav: NavHostContro
                     )
                 }
             }
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                { Text("Nouvelle partie") }, { Icon(Icons.Filled.Add, "Nouvelle partie") }, { nav.aller("nouvelle") },
-                containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary,
-            )
         },
     ) { marges ->
         Box(Modifier.padding(marges)) {
@@ -116,8 +113,8 @@ private fun Accueil(club: Club, depot: Depot, maj: MiseAJour, nav: NavHostContro
     }
 }
 
-/** Marges communes des onglets ; le bas laisse la place au bouton flottant. */
-val MargesOnglet = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)
+/** Marges communes des onglets. */
+val MargesOnglet = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)
 
 @Composable
 private fun MenuBase(base: Base, depot: Depot, maj: MiseAJour) {
