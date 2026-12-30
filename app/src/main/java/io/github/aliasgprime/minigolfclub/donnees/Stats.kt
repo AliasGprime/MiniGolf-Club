@@ -12,14 +12,11 @@ val Partie.complete get() = pars.indices.all(::trouComplet)
 
 private val penalite = Regex("""\+\s*(\d+)""")
 
-/** Trou d'un coup, même quand une règle spéciale a changé le pointage : pièce, prédiction ou pénalité notée. */
+/** Balle entrée du premier coup, peu importe le pointage inscrit : ni la pièce ni une prédiction n'en donne ou n'en enlève. */
 fun Partie.trouDUnCoup(c: Carte, trou: Int): Boolean {
-    val coups = c.coups[trou]
-    if ((c.reels?.get(trou) ?: 9) <= 1) return true
-    if (coups == null) return false
-    val piece = piece(trou).coerceAtLeast(0)
+    val joues = c.reels?.get(trou) ?: ((c.coups[trou] ?: return false) - piece(trou))
     val note = c.notes[trou + 1]?.let { penalite.find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
-    return coups <= 1 || coups - piece <= 1 || coups - note <= 1 || coups - piece - note <= 1
+    return joues - note <= 1
 }
 
 /** Pointage qui compte pour le total : celui du joueur, ou le meilleur de son équipe (0 si tous font un trou d'un coup). */
@@ -77,7 +74,7 @@ enum class Resultat(val nom: String, val court: String) {
 
     companion object {
         fun de(points: Int, par: Int, unCoup: Boolean = points <= 1) = when {
-            unCoup || points <= 1 -> BIRDIE
+            unCoup -> BIRDIE
             points < par -> SOUS_PAR
             points == par -> PAR
             points == par + 1 -> BOGEY

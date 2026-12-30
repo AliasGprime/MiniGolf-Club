@@ -103,6 +103,17 @@ class BaseTest {
         assertEquals(1, bilan(1, listOf(p), setOf(1)).victoires)
     }
 
+    @Test fun `deux coups avec face ne font pas un birdie`() {
+        val b = base.creerPartie(5, Reglages(1, 2, jour, pieces = listOf(-1, -1, 1)), listOf(1, 2))
+            .modifierPartie(5) { it.avecJeu(1, 0, 2, null).avecJeu(1, 1, 1, null).avecJeu(1, 2, 1, null) }
+        val p = b.parties.last()
+        assertEquals(listOf(1, 0, 2), p.cartes[0].coups)
+        assertEquals(listOf(false, true, true), listOf(0, 1, 2).map { p.trouDUnCoup(p.cartes[0], it) })
+        val bilan = bilan(1, listOf(p.copy(terminee = true)))
+        assertEquals(2, bilan.birdies)
+        assertEquals(2, bilan.repartition[Resultat.BIRDIE])
+    }
+
     @Test fun `penalite notee ne cache pas un trou d'un coup`() {
         val p = partie(1, listOf(3, 3)).avecNote(1, 0, "+2")
         assertEquals(listOf(true, false), listOf(0, 1).map { p.trouDUnCoup(p.cartes[0], it) })

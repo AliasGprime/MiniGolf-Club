@@ -29,7 +29,7 @@ export JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-21.0.7.6-hotspot"
 
 - La base de données ne quitte jamais le téléphone : pas de copie infonuagique, aucun nom réel ni pointage dans le dépôt. Les essais vont dans `essais/`, ignoré par Git.
 - Une base existante doit toujours rester lisible : nouveau champ = valeur par défaut. Augmenter `VERSION_FORMAT` seulement si l'ancienne application ne peut plus lire le fichier.
-- Un birdie est un trou d'un coup, pas un coup sous le par. `Partie.trouDUnCoup` tient compte de la pièce et des pénalités : ses comptes égalent ceux de l'ancienne application.
+- Un birdie est un trou d'un coup, pas un coup sous le par. `Partie.trouDUnCoup` regarde les coups joués, pas le pointage : 2 coups avec face (pointage 1) n'est pas un birdie, contrairement à l'ancienne application.
 - `Carte.coups` est le pointage inscrit, `Carte.reels` les coups joués. Tout total ou gagnant passe par `Partie.points` (équipes), jamais par `coups` directement.
 - Les noms de modes personnels restent du texte libre ; seuls les modes avec une `cle` changent le calcul.
 - Ne jamais mettre la clé de signature dans le dépôt.
