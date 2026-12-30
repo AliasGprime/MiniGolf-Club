@@ -1,0 +1,20 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+/captures/
+*.jks
+*.keystore
+*.p12
+keystore.properties
+signing.properties
+*.apk
+*.aab
+.DS_Store
+.claude/settings.local.json
+
+# Données personnelles : jamais dans le dépôt
+*.json
+/essais/

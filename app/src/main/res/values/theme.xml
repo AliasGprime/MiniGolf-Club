@@ -1,0 +1,7 @@
+<resources>
+    <color name="fond">#F3F6F1</color>
+    <color name="icone_fond">#0B6B3A</color>
+    <style name="Theme.MiniGolf" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fond</item>
+    </style>
+</resources>
