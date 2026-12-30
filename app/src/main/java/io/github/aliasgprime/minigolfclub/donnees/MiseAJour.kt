@@ -10,9 +10,12 @@ import java.net.URL
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -37,6 +40,7 @@ class MiseAJour(private val context: Context, private val installee: String, pri
     private val _etat = MutableStateFlow<EtatMaj>(EtatMaj.Rien)
     val etat: StateFlow<EtatMaj> = _etat
     private var derniereRecherche = 0L
+    private var recherche: Job? = null
 
     /** À l'ouverture : silencieux si rien de neuf ou hors ligne, et pas de rappel pour un aller-retour rapide. */
     fun chercherALOuverture() {
@@ -48,19 +52,26 @@ class MiseAJour(private val context: Context, private val installee: String, pri
     fun chercher(manuel: Boolean) {
         if (_etat.value is EtatMaj.Telechargement) return
         derniereRecherche = System.currentTimeMillis()
-        scope.launch(Dispatchers.IO) {
-            _etat.value = try {
-                val version = analyser(connexion(DERNIERE).inputStream.use { it.readBytes().decodeToString() }, installee)
-                when {
-                    version != null -> EtatMaj.Disponible(version)
-                    manuel -> EtatMaj.Info("Tu as déjà la dernière version ($installee).")
-                    else -> EtatMaj.Rien
+        recherche?.cancel()
+        recherche = scope.launch {
+            // Le réseau n'est pas toujours prêt à l'ouverture : deux autres essais, sans rien afficher.
+            for (attente in if (manuel) listOf(0L) else listOf(0L, 3_000L, 10_000L)) {
+                delay(attente)
+                val trouvee = withContext(Dispatchers.IO) { runCatching { derniereVersion() } }
+                if (trouvee.isSuccess) {
+                    val version = trouvee.getOrNull()
+                    if (version != null) _etat.value = EtatMaj.Disponible(version)
+                    else if (manuel) _etat.value = EtatMaj.Info("Tu as déjà la dernière version ($installee).")
+                    return@launch
                 }
-            } catch (_: Exception) {
-                if (manuel) EtatMaj.Info("Impossible de joindre GitHub. Vérifie ta connexion Internet.") else EtatMaj.Rien
             }
+            derniereRecherche = 0
+            if (manuel) _etat.value = EtatMaj.Info("Impossible de joindre GitHub. Vérifie ta connexion Internet.")
         }
     }
+
+    private fun derniereVersion() =
+        analyser(connexion(DERNIERE).inputStream.use { it.readBytes().decodeToString() }, installee)
 
     fun fermer() { _etat.value = EtatMaj.Rien }
 
