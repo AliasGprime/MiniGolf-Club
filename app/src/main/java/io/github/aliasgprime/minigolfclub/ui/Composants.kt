@@ -1,5 +1,8 @@
 package io.github.aliasgprime.minigolfclub.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -22,7 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aliasgprime.minigolfclub.donnees.Club
-import io.github.aliasgprime.minigolfclub.donnees.estBirdie
+import io.github.aliasgprime.minigolfclub.donnees.Filtre
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -39,6 +42,7 @@ fun LocalDateTime.heure(): String = format(formatHeure)
 
 fun Double?.unDecimal(): String = this?.let { String.format(Francais, "%.1f", it) } ?: "–"
 fun Double?.ecart(): String = this?.let { (if (it >= 0.05) "+" else if (it <= -0.05) "−" else "") + abs(it).unDecimal() } ?: "–"
+fun Int.ecart() = if (this > 0) "+$this" else if (this < 0) "−${-this}" else "0"
 fun accord(n: Int, mot: String, pluriel: String = mot + "s") = "$n ${if (abs(n) < 2) mot else pluriel}"
 
 /** Encadrement avec un titre. */
@@ -68,7 +72,8 @@ fun Vide(texte: String) =
     Text(texte, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-fun Balle(joueurId: Int, taille: Dp = 14.dp) = Box(Modifier.size(taille).clip(CircleShape).background(couleurBalle(joueurId)))
+fun Balle(joueurId: Int, taille: Dp = 14.dp) =
+    Box(Modifier.size(taille).clip(CircleShape).background(LocalCouleurs.current[joueurId] ?: couleurBalle(joueurId)))
 
 @Composable
 fun NomJoueur(id: Int, nom: String, modifier: Modifier = Modifier) {
@@ -150,9 +155,41 @@ fun Page(
     content = contenu,
 )
 
+/** Endroit, année et mode. [suite] ajoute un choix à la deuxième rangée. */
+@Composable
+fun Filtres(club: Club, filtre: Filtre, avecParcours: Boolean = true, suite: (@Composable (Modifier) -> Unit)? = null, changer: (Filtre) -> Unit) {
+    val annees = remember(club) { club.terminees.map { it.date.year }.distinct().sortedDescending() }
+    val modes = remember(club) { club.terminees.map(club::mode).distinct().sortedBy { it.lowercase() } }
+    val annee = @Composable { m: Modifier ->
+        Choix("Année", listOf(null) + annees, filtre.annee, { it?.toString() ?: "Toutes" }, m) { changer(filtre.copy(annee = it)) }
+    }
+    val mode = @Composable { m: Modifier ->
+        Choix("Mode", listOf(null) + modes, filtre.mode, { it ?: "Tous" }, m) { changer(filtre.copy(mode = it)) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (avecParcours) {
+                val lieux = club.base.parcours.sortedBy { it.nom.lowercase() }
+                Choix("Endroit", listOf(null) + lieux, club.parcours[filtre.parcours], { it?.nom ?: "Tous" }, Modifier.weight(1.4f)) { changer(filtre.copy(parcours = it?.id)) }
+            } else {
+                mode(Modifier.weight(1.4f))
+            }
+            annee(Modifier.weight(1f))
+        }
+        if (avecParcours) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            mode(Modifier.weight(1f))
+            suite?.invoke(Modifier.weight(1f))
+        }
+        if (filtre.actif) TextButton({ changer(Filtre()) }) { Text("Tout afficher") }
+    }
+}
+
+/** [fort] : rond plein. [cercle] : contour. [dessous] : petit texte sous le chiffre. */
+data class Cellule(val texte: String, val fort: Boolean = false, val cercle: Boolean = false, val dessous: String = "")
+
 /**
  * Trous à la verticale, joueurs à l'horizontale. La colonne des trous reste visible quand on glisse.
- * [cellule] donne le texte et s'il faut le mettre en évidence.
+ * Avec [sousTotal], un total s'ajoute après chaque tranche de 9 trous. [marque] : petit texte sous le numéro du trou.
  */
 @Composable
 fun TableauTrous(
@@ -161,11 +198,19 @@ fun TableauTrous(
     trous: Int,
     par: List<Int>?,
     totaux: List<String>,
-    cellule: (trou: Int, joueur: Int) -> Pair<String, Boolean>,
+    sousTotal: ((trous: IntRange, joueur: Int) -> String)? = null,
+    marque: (trou: Int) -> String = { "" },
+    haute: Boolean = false,
+    toucher: ((trou: Int) -> Unit)? = null,
+    cellule: (trou: Int, joueur: Int) -> Cellule,
 ) {
     val couleurs = MaterialTheme.colorScheme
     val rayure = couleurs.surfaceVariant.copy(alpha = 0.45f)
-    fun fond(trou: Int) = if (trou % 2 == 0) rayure else couleurs.surfaceContainerLow
+    val hauteur = if (haute) 46.dp else 34.dp
+    fun rangee(trou: Int) = Modifier.fillMaxWidth().height(hauteur).background(if (trou % 2 == 0) rayure else couleurs.surfaceContainerLow)
+        .let { m -> if (toucher == null) m else m.clickable(onClickLabel = "Ouvrir le trou ${trou + 1}") { toucher(trou) } }
+    val tranches = if (sousTotal != null && trous > 9) (0 until trous).chunked(9).map { it.first()..it.last() } else emptyList()
+    val petit = MaterialTheme.typography.labelSmall
     BoxWithConstraints {
         val gauche = if (par != null) 84.dp else 52.dp
         val largeur = maxOf(68.dp, (maxWidth - gauche) / joueurs.size.coerceAtLeast(1))
@@ -173,12 +218,21 @@ fun TableauTrous(
             Column(Modifier.width(gauche)) {
                 Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
                     Discret("Trou", Modifier.width(44.dp))
-                    if (par != null) Discret("Par", Modifier.width(36.dp), )
+                    if (par != null) Discret("Par", Modifier.width(36.dp))
                 }
                 repeat(trous) { t ->
-                    Row(Modifier.fillMaxWidth().height(34.dp).background(fond(t)), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${t + 1}", Modifier.width(44.dp).padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+                    Row(rangee(t), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.width(44.dp).padding(start = 8.dp)) {
+                            Text("${t + 1}", fontWeight = FontWeight.SemiBold)
+                            marque(t).takeIf { it.isNotEmpty() }?.let { Text(it, style = petit, color = couleurs.tertiary, maxLines = 1, softWrap = false) }
+                        }
                         if (par != null) Text("${par[t]}", Modifier.width(36.dp).padding(start = 6.dp), color = couleurs.onSurfaceVariant)
+                    }
+                    tranches.firstOrNull { it.last == t }?.let { tranche ->
+                        Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Discret("${tranche.first + 1} à ${tranche.last + 1}", Modifier.width(48.dp))
+                            if (par != null) Discret("${par.slice(tranche).sum()}")
+                        }
                     }
                 }
                 Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -194,14 +248,19 @@ fun TableauTrous(
                             Text(club.nom(id), Modifier.padding(horizontal = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                         }
                         repeat(trous) { t ->
-                            val (texte, fort) = cellule(t, id)
-                            Box(Modifier.fillMaxWidth().height(34.dp).background(fond(t)), Alignment.Center) {
+                            val c = cellule(t, id)
+                            Column(rangee(t), Arrangement.Center, Alignment.CenterHorizontally) {
                                 Box(
-                                    Modifier.size(28.dp).clip(CircleShape).background(if (fort) couleurs.primary else androidx.compose.ui.graphics.Color.Transparent),
+                                    Modifier.size(28.dp).clip(CircleShape).background(if (c.fort) couleurs.primary else Color.Transparent)
+                                        .let { if (c.cercle) it.border(2.dp, couleurs.tertiary, CircleShape) else it },
                                     Alignment.Center,
                                 ) {
-                                    Text(texte, color = if (fort) couleurs.onPrimary else couleurs.onSurface, fontWeight = if (fort) FontWeight.Bold else null, maxLines = 1)
+                                    Text(c.texte, color = if (c.fort) couleurs.onPrimary else couleurs.onSurface, fontWeight = if (c.fort) FontWeight.Bold else null, maxLines = 1)
                                 }
+                                if (c.dessous.isNotEmpty()) Text(c.dessous, style = petit, color = couleurs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            tranches.firstOrNull { it.last == t }?.let { tranche ->
+                                Box(Modifier.height(32.dp), Alignment.Center) { Discret(sousTotal!!(tranche, id)) }
                             }
                         }
                         Box(Modifier.height(44.dp), Alignment.Center) {
@@ -213,5 +272,3 @@ fun TableauTrous(
         }
     }
 }
-
-fun birdie(coups: Int?) = coups != null && estBirdie(coups)

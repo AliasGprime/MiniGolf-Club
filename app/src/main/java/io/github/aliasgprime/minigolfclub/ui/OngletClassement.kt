@@ -19,10 +19,11 @@ import io.github.aliasgprime.minigolfclub.donnees.*
 
 @Composable
 fun OngletClassement(club: Club, nav: NavHostController) {
-    var lieu by rememberSaveable { mutableStateOf<Int?>(null) }
+    var filtre by rememberSaveable { mutableStateOf(Filtre()) }
     var tri by rememberSaveable { mutableStateOf(Tri.MOYENNE) }
-    val parcours = club.parcours[lieu]
-    val classement = remember(club, lieu, tri) { club.classement(parcours?.id, tri) }
+    val parcours = club.parcours[filtre.parcours]
+    val choisies = remember(club, filtre) { club.filtrer(filtre) }
+    val classement = remember(choisies, tri) { club.classement(choisies, tri) }
     val enCours = club.base.parties.filter { !it.terminee }.sortedByDescending { it.date }
 
     LazyColumn(contentPadding = MargesOnglet, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -45,14 +46,11 @@ fun OngletClassement(club: Club, nav: NavHostController) {
         }
         item {
             Cadre("Classement des joueurs") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Choix("Endroit", listOf(null) + club.base.parcours, parcours, { it?.nom ?: "Tous" }, Modifier.weight(1f)) { lieu = it?.id }
-                    Choix("Trier par", Tri.entries, tri, { it.nom }, Modifier.weight(1f)) { tri = it }
-                }
+                Filtres(club, filtre, suite = { m -> Choix("Trier par", Tri.entries, tri, { it.nom }, m) { tri = it } }) { filtre = it }
                 Spacer(Modifier.height(8.dp))
                 val trous = parcours?.pars?.size ?: 18
                 if (classement.isEmpty()) Vide("Ajoute tes joueurs dans la page Joueurs.")
-                else Discret("Moyenne sur $trous trous, parties terminées seulement")
+                else Discret("${accord(choisies.size, "partie terminée", "parties terminées")}, moyenne sur $trous trous")
                 var rang = 0
                 classement.forEach { (j, b) ->
                     if (b.parties > 0) rang++
@@ -64,11 +62,14 @@ fun OngletClassement(club: Club, nav: NavHostController) {
                         Text(if (b.parties > 0) "$rang" else "–", Modifier.width(30.dp), style = MaterialTheme.typography.titleMedium)
                         Column(Modifier.weight(1f)) {
                             NomJoueur(j.id, j.nom)
-                            Discret("${accord(b.parties, "partie")} · ${accord(b.victoires, "victoire")} · ${accord(b.birdies, "birdie")}")
+                            Discret("${accord(b.parties, "partie")} · ${accord(b.victoires, "victoire")}" + (b.tauxVictoire?.let { " (${Math.round(it)} %)" } ?: ""))
+                            Discret("${accord(b.birdies, "birdie")} · ${b.ecartPar.ecart()} face au par")
                         }
                         Text(
                             when (tri) {
                                 Tri.MOYENNE -> b.moyenne(trous).unDecimal()
+                                Tri.ECART -> b.ecartPar.ecart()
+                                Tri.TAUX -> b.tauxVictoire?.let { "${Math.round(it)} %" } ?: "–"
                                 Tri.VICTOIRES -> "${b.victoires}"
                                 Tri.BIRDIES -> "${b.birdies}"
                             },
@@ -78,27 +79,31 @@ fun OngletClassement(club: Club, nav: NavHostController) {
                 }
             }
         }
-        item { CartesDePointage(club, nav) }
+        item { CartesDePointage(club, choisies, filtre.actif, nav) }
     }
 }
 
+/** Nombre de cartes qu'on montre sans demander. */
+private const val PEU = 10
+
 @Composable
-private fun CartesDePointage(club: Club, nav: NavHostController) {
-    // Une entrée absente suit la règle par défaut : seule l'année la plus récente est ouverte.
+private fun CartesDePointage(club: Club, terminees: List<Partie>, filtrees: Boolean, nav: NavHostController) {
+    // Une entrée absente suit la règle par défaut : l'année la plus récente est ouverte, et les endroits de peu de parties.
     var bascules by rememberSaveable { mutableStateOf(emptyList<String>()) }
     fun basculer(cle: String) { bascules = if (cle in bascules) bascules - cle else bascules + cle }
 
     Cadre("Cartes de pointage") {
-        if (club.terminees.isEmpty()) Vide("Les parties terminées apparaîtront ici, par année et par endroit.")
-        val annees = club.terminees.asReversed().groupBy { it.date.year }
+        if (terminees.isEmpty()) Vide(if (filtrees) "Aucune partie avec ce choix." else "Les parties terminées apparaîtront ici, par année et par endroit.")
+        else if (filtrees) Discret("Selon les choix faits plus haut")
+        val annees = terminees.asReversed().groupBy { it.date.year }
         annees.entries.forEachIndexed { i, (annee, parties) ->
             val cle = "$annee"
-            val ouverte = (i == 0) != (cle in bascules)
+            val ouverte = (i == 0 || terminees.size <= PEU) != (cle in bascules)
             Entete("$annee", parties.size, ouverte, true) { basculer(cle) }
             if (!ouverte) return@forEachIndexed
             parties.groupBy { it.parcours }.toList().sortedBy { club.parcours[it.first]?.nom?.lowercase() }.forEach { (lieu, duLieu) ->
                 val cleLieu = "$annee/$lieu"
-                val lieuOuvert = cleLieu !in bascules
+                val lieuOuvert = (duLieu.size <= PEU) != (cleLieu in bascules)
                 Entete(club.parcours[lieu]?.nom.orEmpty(), duLieu.size, lieuOuvert, false) { basculer(cleLieu) }
                 if (lieuOuvert) duLieu.forEach { LigneCarte(club, it) { nav.aller("carte/${it.id}") } }
             }
@@ -120,16 +125,16 @@ private fun Entete(titre: String, n: Int, ouvert: Boolean, principal: Boolean, b
 
 @Composable
 private fun LigneCarte(club: Club, p: Partie, ouvrir: () -> Unit) {
-    val gagnants = p.gagnants
+    val gagnants = p.gagnants(club.masques)
     Column(Modifier.fillMaxWidth().clickable(onClick = ouvrir).padding(start = 12.dp, top = 6.dp, bottom = 10.dp)) {
-        Discret("${p.date.jour()}, ${p.date.heure()}" + if (p.mode != ID_STANDARD) " · ${club.modes[p.mode]?.nom}" else "")
-        p.cartes.sortedBy { it.total }.forEach { c ->
+        Discret("${p.date.jour()}, ${p.date.heure()}" + club.mode(p).let { if (it == MODE_STANDARD.nom) "" else " · $it" })
+        p.cartes.sortedBy { p.total(it) }.forEach { c ->
             Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 Balle(c.joueur, 10.dp)
                 Spacer(Modifier.width(8.dp))
                 val poids = if (c.joueur in gagnants) FontWeight.Bold else null
-                Text(club.nom(c.joueur) + if (c.joueur in gagnants) " 🏆" else "", Modifier.weight(1f), fontWeight = poids, maxLines = 1)
-                Text("${c.total}", fontWeight = poids)
+                Text((c.equipe?.let { "Éq. $it · " } ?: "") + club.nom(c.joueur) + if (c.joueur in gagnants) " 🏆" else "", Modifier.weight(1f), fontWeight = poids, maxLines = 1)
+                Text("${p.total(c)}", fontWeight = poids)
             }
         }
     }

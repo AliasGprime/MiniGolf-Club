@@ -9,7 +9,7 @@ class BaseTest {
     private val jour = LocalDateTime.of(2026, 7, 1, 19, 30)
 
     private fun partie(id: Int, vararg cartes: List<Int?>, pars: List<Int> = List(cartes[0].size) { 2 }, terminee: Boolean = true) =
-        Partie(id, 1, 1, jour.plusDays(id.toLong()), terminee, pars, cartes.mapIndexed { i, c -> Carte(i + 1, c) })
+        Partie(id, 1, 1, jour.plusDays(id.toLong()), terminee, pars = pars, cartes = cartes.mapIndexed { i, c -> Carte(i + 1, coups = c) })
 
     private val base = Base(
         joueurs = listOf(Joueur(1, "Ana \"la [1, 2]\""), Joueur(2, "Bob")),
@@ -22,6 +22,7 @@ class BaseTest {
         assertEquals(base, FormatJson.lire(texte))
         assertTrue(texte, texte.contains("\"coups\": [2, null, 3]"))
         assertTrue(texte.contains("2026-07-02T19:30"))
+        assertFalse("champs vides", texte.contains("pieces") || texte.contains("surnom"))
         assertEquals(Base(), FormatJson.lire(FormatJson.ecrire(Base())))
     }
 
@@ -31,19 +32,98 @@ class BaseTest {
         refuse(base.copy(joueurs = base.joueurs.take(1)))
         refuse(base.copy(parcours = emptyList()))
         refuse(base.copy(parties = base.parties + base.parties))
-        refuse(base.modifierPartie(1) { it.copy(terminee = true) })
+        refuse(base.modifierPartie(1) { it.copy(pieces = listOf(2, 0, 0)) })
+        refuse(base.modifierPartie(1) { p -> p.copy(cartes = p.cartes.map { it.copy(reels = listOf(1)) }) })
         refuse(base.modifierPartie(1) { it.copy(pars = listOf(2)) })
         refuse(base.copy(version = 99))
         assertThrows(BaseInvalide::class.java) { FormatJson.lire("allo") }
     }
 
-    @Test fun `remet le mode standard s'il manque`() =
-        assertEquals(listOf(MODE_STANDARD), FormatJson.lire("""{"modes": []}""").modes)
+    @Test fun `ajoute les modes fournis a une base de la version 1`() {
+        val lue = FormatJson.lire("""{"version": 1, "modes": [{"id": 1, "nom": "Standard"}, {"id": 2, "nom": "Taupe"}, {"id": 3, "nom": "prédiction"}]}""")
+        assertEquals(listOf("Standard", "Taupe", "Prédiction", "Pile ou Face", "Prédiction / Pile ou Face"), lue.modes.map { it.nom })
+        assertEquals(CLE_PREDICTION, lue.modes[2].cle)
+        assertEquals(lue.modes.size, lue.modes.distinctBy { it.id }.size)
+        assertEquals(MODES_DE_BASE, FormatJson.lire("""{"modes": []}""").modes)
+    }
+
+    @Test fun `pointage calcule`() {
+        assertEquals(2, pointage(1, 2, 0, true))
+        assertEquals(2, pointage(2, 2, 0, true))
+        assertEquals(6, pointage(4, 2, 0, true))
+        assertEquals(0, pointage(1, 1, 0, true))
+        assertEquals(7, pointage(4, 2, 1, true))
+        assertEquals(1, pointage(1, 1, 1, true))
+        assertNull(pointage(3, null, 0, true))
+        assertEquals(1, pointage(2, null, -1, false))
+    }
+
+    @Test fun `partie pile ou face`() {
+        val r = Reglages(1, 2, jour, pieces = listOf(1, -1, 0))
+        var b = base.creerPartie(5, r, listOf(1, 2))
+        fun p() = b.parties.first { it.id == 5 }
+        assertTrue(p().pile && !p().prediction)
+        b = b.modifierPartie(5) { it.avecJeu(1, 0, 1, null).avecJeu(1, 1, 3, null).avecJeu(1, 2, 2, null) }
+        assertEquals(listOf(2, 2, 2), p().cartes[0].coups)
+        assertTrue(p().trouDUnCoup(p().cartes[0], 0))
+        b = b.modifierPartie(5) { it.avecPiece(2, 1) }
+        assertEquals(listOf(2, 2, 3), p().cartes[0].coups)
+        assertEquals(p(), FormatJson.lire(FormatJson.ecrire(b)).parties.first { it.id == 5 })
+        // Une correction à la main survit à un changement de note, pas à un changement de règle.
+        b = b.modifierPartie(5) { it.avecCoups(1, 0, 9) }.modifierReglages(5, r.copy(pieces = listOf(1, -1, 1), note = "Allo"))
+        assertEquals(listOf(9, 2, 3), p().cartes[0].coups)
+        b = b.modifierReglages(5, r.copy(mode = 1))
+        assertEquals(listOf(1, 3, 2), p().cartes[0].coups)
+        assertNull(p().cartes[0].reels)
+    }
+
+    @Test fun `changer de mode puis revenir ne perd rien`() {
+        val r = Reglages(1, 4, jour, pieces = listOf(1, -1, 0))
+        val b = base.creerPartie(5, r, listOf(1, 2)).modifierPartie(5) { it.avecJeu(1, 0, 4, 2).avecJeu(1, 1, 1, 1) }
+        assertEquals(listOf(7, -1, null), b.parties.last().cartes[0].coups)
+        val standard = b.modifierReglages(5, r.copy(mode = 1))
+        assertEquals(listOf(4, 1, null), standard.parties.last().cartes[0].coups)
+        assertEquals(b, standard.modifierReglages(5, r))
+        assertEquals(b, b.modifierReglages(5, r.copy(mode = 2)).modifierReglages(5, r))
+    }
+
+    @Test fun `equipes au meilleur pointage`() {
+        val p = partie(1, listOf(1, 3), listOf(1, 2), listOf(2, 2), listOf(3, 1))
+            .let { it.copy(cartes = it.cartes.mapIndexed { i, c -> c.copy(equipe = i / 2 + 1) }) }
+        assertEquals(listOf(2, 2, 3, 3), p.cartes.map { p.total(it) })
+        assertEquals(setOf(1, 2), p.gagnants())
+        assertEquals(1, p.avance())
+        assertEquals(4, p.cartes[0].totalPersonnel)
+    }
+
+    @Test fun `joueur masque et partie ecourtee`() {
+        val p = partie(1, listOf(1, 1), listOf(2, 2), listOf(1, null))
+        assertEquals(setOf(1), p.gagnants())
+        assertEquals(setOf(2), p.gagnants(setOf(1)))
+        assertEquals(1, bilan(1, listOf(p), setOf(1)).victoires)
+    }
+
+    @Test fun `penalite notee ne cache pas un trou d'un coup`() {
+        val p = partie(1, listOf(3, 3)).avecNote(1, 0, "+2")
+        assertEquals(listOf(true, false), listOf(0, 1).map { p.trouDUnCoup(p.cartes[0], it) })
+    }
+
+    @Test fun `changer un par change la partie et le parcours, pas les autres cartes`() {
+        val b = base.copy(parties = base.parties + partie(2, listOf(2, 2, 2))).modifierPar(2, 1, 5)
+        assertEquals(listOf(2, 5, 2), b.parcours[0].pars)
+        assertEquals(listOf(2, 5, 2), b.parties[1].pars)
+        assertEquals(base.parties[0].pars, b.parties[0].pars)
+    }
+
+    @Test fun `tableau CSV`() {
+        val csv = Csv.ecrire(Club(base))
+        assertTrue(csv, csv.contains("\"Ana \"\"la [1, 2]\"\"\"") && csv.contains("T2:-"))
+    }
 
     @Test fun `gagnants, egalite et partie seul`() {
-        assertEquals(setOf(1), partie(1, listOf(1, 2), listOf(2, 2)).gagnants)
-        assertEquals(setOf(1, 2), partie(1, listOf(2, 2), listOf(1, 3)).gagnants)
-        assertEquals(emptySet<Int>(), partie(1, listOf(2, 2)).gagnants)
+        assertEquals(setOf(1), partie(1, listOf(1, 2), listOf(2, 2)).gagnants())
+        assertEquals(setOf(1, 2), partie(1, listOf(2, 2), listOf(1, 3)).gagnants())
+        assertEquals(emptySet<Int>(), partie(1, listOf(2, 2)).gagnants())
     }
 
     @Test fun `meneur compte seulement les trous joues par tous`() {
@@ -55,7 +135,7 @@ class BaseTest {
     @Test fun `bilan ramene neuf trous a dix-huit`() {
         val b = bilan(1, listOf(partie(1, List(18) { 2 }), partie(2, List(9) { 3 })))
         assertEquals(42.0, b.moyenne()!!, 0.001)
-        assertEquals(36, b.meilleure18)
+        assertEquals(36, b.meilleure)
         assertEquals(6.0, b.ecartPar!!, 0.001)
     }
 
@@ -71,7 +151,7 @@ class BaseTest {
         val p = listOf(2)
         // Défaite, victoire, 2 défaites, victoire, victoire, défaite ; la partie seul ne compte pas.
         val parties = listOf(p, g, p, p, g, g, p).mapIndexed { i, c -> partie(i + 1, c, if (c == g) p else g) } + partie(9, g)
-        assertEquals(Disette(listOf(2, 0), 1, 3), disette(1, parties))
+        assertEquals(Disette(2, 1), disette(1, parties))
     }
 
     @Test fun `classement et stats du parcours`() {
@@ -80,18 +160,13 @@ class BaseTest {
             parties = listOf(partie(1, listOf(1, 3, 3), listOf(2, 2, 2)), partie(2, listOf(4, 4, 4), listOf(2, 2, 3))),
         )
         val club = Club(b)
-        assertEquals(listOf(2, 1, 3), club.classement(null, Tri.MOYENNE).map { it.first.id })
-        assertEquals(listOf(1, 2, 3), club.classement(null, Tri.BIRDIES).map { it.first.id })
+        assertEquals(listOf(2, 1, 3), club.classement(club.terminees, Tri.MOYENNE).map { it.first.id })
+        assertEquals(listOf(1, 2, 3), club.classement(club.terminees, Tri.BIRDIES).map { it.first.id })
         val s = StatsParcours(b.parcours[0], club.terminees)
         assertEquals(6, s.record)
         assertEquals(2, s.detenteurs.single().second.joueur)
         assertEquals(listOf(2.25, 2.75, 3.0), s.moyenneParTrou)
         assertEquals(listOf(6.5, 9.5), s.progression.map { it.second })
-    }
-
-    @Test fun `corriger un par corrige les cartes, pas changer le nombre de trous`() {
-        assertEquals(listOf(4, 4, 4), base.modifierParcours(base.parcours[0].copy(pars = listOf(4, 4, 4))).parties[0].pars)
-        assertEquals(3, base.modifierParcours(base.parcours[0].copy(pars = listOf(4))).parties[0].pars.size)
     }
 
     @Test fun `mise a jour seulement si plus recente et verifiable`() {

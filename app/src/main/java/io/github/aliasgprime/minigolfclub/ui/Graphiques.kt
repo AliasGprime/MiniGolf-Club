@@ -1,5 +1,7 @@
 package io.github.aliasgprime.minigolfclub.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -43,9 +45,9 @@ private fun index(x: Float, largeur: Int, n: Int, gauche: Float, enColonnes: Boo
     return i.coerceIn(0, n - 1)
 }
 
-/** Courbe dans le temps. Toucher un point affiche son détail au-dessus. */
+/** Courbe dans le temps. Toucher un point affiche son détail au-dessus. [mobile] : moyenne mobile, tracée en avant-plan. */
 @Composable
-fun Courbe(points: List<Pair<String, Double>>, unite: String) {
+fun Courbe(points: List<Pair<String, Double>>, unite: String, mobile: List<Double>? = null) {
     if (points.isEmpty()) return Vide("Le graphique apparaîtra après une première partie terminée.")
     var choisi by remember(points) { mutableIntStateOf(points.lastIndex) }
     val c = MaterialTheme.colorScheme
@@ -58,6 +60,7 @@ fun Courbe(points: List<Pair<String, Double>>, unite: String) {
 
     Text("${points[choisi].second.unDecimal()} $unite", style = MaterialTheme.typography.titleLarge)
     Discret(points[choisi].first)
+    if (mobile != null) Discret("Moyenne des 10 dernières : ${mobile[choisi].unDecimal()}")
     Spacer(Modifier.height(8.dp))
     val gaucheDp = 32.dp
     val gauche = with(androidx.compose.ui.platform.LocalDensity.current) { gaucheDp.toPx() }
@@ -77,13 +80,18 @@ fun Courbe(points: List<Pair<String, Double>>, unite: String) {
             drawText(m, topLeft = Offset(gauche - m.size.width - 6.dp.toPx(), y(v.toDouble()) - m.size.height / 2))
         }
         drawLine(c.outline, Offset(x(choisi), marge), Offset(x(choisi), size.height - marge), 1.dp.toPx())
-        val chemin = Path().apply { valeurs.forEachIndexed { i, v -> if (i == 0) moveTo(x(i), y(v)) else lineTo(x(i), y(v)) } }
-        drawPath(chemin, c.primary, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        fun tracer(serie: List<Double>, couleur: Color, epaisseur: Dp) {
+            val chemin = Path().apply { serie.forEachIndexed { i, v -> if (i == 0) moveTo(x(i), y(v)) else lineTo(x(i), y(v)) } }
+            drawPath(chemin, couleur, style = Stroke(epaisseur.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        val teinte = if (mobile == null) c.primary else c.outline
+        tracer(valeurs, teinte, if (mobile == null) 2.dp else 1.dp)
+        if (mobile != null) tracer(mobile, c.primary, 3.dp)
         valeurs.forEachIndexed { i, v ->
             if (i == choisi || points.size <= 25) {
                 val r = if (i == choisi) 6.dp.toPx() else 4.dp.toPx()
                 drawCircle(c.surfaceContainerLow, r + 2.dp.toPx(), Offset(x(i), y(v)))
-                drawCircle(c.primary, r, Offset(x(i), y(v)))
+                drawCircle(teinte, r, Offset(x(i), y(v)))
             }
         }
     }
@@ -92,6 +100,12 @@ fun Courbe(points: List<Pair<String, Double>>, unite: String) {
             Discret(points.first().first.substringBefore(" ·"))
             Discret(points.last().first.substringBefore(" ·"))
         }
+    }
+    if (mobile != null) Row(Modifier.padding(start = gaucheDp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(16.dp, 1.dp).background(c.outline))
+        Discret("Chaque partie", Modifier.padding(start = 6.dp, end = 16.dp))
+        Box(Modifier.size(16.dp, 3.dp).background(c.primary))
+        Discret("Moyenne sur 10 parties", Modifier.padding(start = 6.dp))
     }
 }
 

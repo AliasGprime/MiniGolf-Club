@@ -32,15 +32,26 @@ fun OngletModes(club: Club, depot: Depot) {
                 }
             }
         }
+        item {
+            Cadre("Options de partie") {
+                Text("Elles s'ajoutent à n'importe quel mode, à la création d'une partie.", style = MaterialTheme.typography.bodyMedium)
+                Text("Pile ou Face : pile ajoute 1 au pointage du trou, face enlève 1.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "En équipe : seul le meilleur pointage de l'équipe compte à chaque trou. Si tous les coéquipiers font un trou d'un coup, l'équipe marque 0. " +
+                        "Une victoire va à chacun des coéquipiers.",
+                    Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
         items(club.base.modes, { it.id }) { m ->
             val n = club.base.parties.count { it.mode == m.id }
             Cadre(null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(m.nom, style = MaterialTheme.typography.titleMedium)
-                        Discret(accord(n, "partie"))
+                        Discret(accord(n, "partie") + if (m.cle != null) " · pointage automatique" else "")
                     }
-                    if (m.id != ID_STANDARD) {
+                    if (!m.fourni) {
                         IconButton({ edition = m.id }) { Icon(Icons.Filled.Edit, "Modifier ${m.nom}") }
                         if (n == 0) IconButton({ aSupprimer = m.id }) { Icon(Icons.Filled.Delete, "Supprimer ${m.nom}") }
                     }

@@ -41,7 +41,7 @@ fun OngletParcours(club: Club, nav: NavHostController) {
         }
         if (liste.isEmpty()) item { Vide("Aucun parcours pour l'instant.") }
         items(liste, { it.id }) { p ->
-            val s = remember(club) { StatsParcours(p, club.terminees) }
+            val s = remember(club) { StatsParcours(p, club.terminees, club.masques) }
             Cadre(null, Modifier.clickable { nav.aller("parcours/${p.id}") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -59,7 +59,7 @@ fun OngletParcours(club: Club, nav: NavHostController) {
 @Composable
 fun EcranParcours(club: Club, id: Int, depot: Depot, nav: NavHostController) {
     val p = club.parcours[id] ?: return
-    val s = remember(club) { StatsParcours(p, club.terminees) }
+    val s = remember(club) { StatsParcours(p, club.terminees, club.masques) }
     var supprimer by rememberSaveable { mutableStateOf(false) }
     Page(p.nom, { nav.popBackStack() }, actions = {
         IconButton({ nav.aller("parcours-edition/$id") }) { Icon(Icons.Filled.Edit, "Modifier") }
@@ -76,12 +76,16 @@ fun EcranParcours(club: Club, id: Int, depot: Depot, nav: NavHostController) {
                     "Moyenne des joueurs" to s.moyenne.unDecimal(),
                     "Record" to (s.record?.toString() ?: "–"),
                     "Birdies réussis" to "${s.birdies}",
+                    "Écart moyen avec le par" to s.ecartPar.ecart(),
+                    "Cartes jouées" to "${s.nombreCartes}",
+                    "Trou le plus facile" to (s.plusFacile?.let { "Nº ${it.first} (${it.second.ecart()})" } ?: "–"),
+                    "Trou le plus difficile" to (s.plusDifficile?.let { "Nº ${it.first} (${it.second.ecart()})" } ?: "–"),
                     "Trous" to "${p.pars.size}",
                     "Par total" to "${p.pars.sum()}",
                 )
                 if (s.detenteurs.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    Text("Record de ${s.record} détenu par", style = MaterialTheme.typography.titleSmall)
+                    Text("Record de ${s.record} (${(s.record!! - p.pars.sum()).ecart()}) détenu par", style = MaterialTheme.typography.titleSmall)
                     s.detenteurs.forEach { (partie, carte) ->
                         Row(Modifier.fillMaxWidth().clickable { nav.aller("carte/${partie.id}") }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             NomJoueur(carte.joueur, club.nom(carte.joueur), Modifier.weight(1f))
@@ -92,8 +96,8 @@ fun EcranParcours(club: Club, id: Int, depot: Depot, nav: NavHostController) {
             }
             Cadre("Moyenne des coups par trou") { ColonnesParTrou(s.moyenneParTrou, p.pars) }
             Cadre("Progression globale des joueurs") {
-                val points = remember(club) { s.progression.map { (partie, m) -> "${partie.date.jourCourt()} · ${accord(partie.cartes.size, "joueur")}" to m } }
-                Courbe(points, "coups")
+                val points = remember(club) { s.progression.map { (partie, m) -> "${partie.date.jourCourt()} · meilleur : ${partie.cartes.minBy { partie.total(it) }.let { "${club.nom(it.joueur)}, ${partie.total(it)}" }}" to m } }
+                Courbe(points, "coups", moyenneMobile(points.map { it.second }).takeIf { it.size > 10 })
                 if (points.isNotEmpty()) Discret("Moyenne de tous les joueurs à chaque partie. Plus la courbe descend, mieux c'est.", Modifier.padding(top = 4.dp))
             }
         }
@@ -140,7 +144,7 @@ fun EcranEditionParcours(club: Club, id: Int, depot: Depot, nav: NavHostControll
                     Text("${pars.length}", style = MaterialTheme.typography.titleLarge)
                     IconButton({ taille(pars.length + 1) }, enabled = pars.length < MAX_TROUS) { Icon(Icons.Filled.Add, "Un trou de plus") }
                 }
-                if (existant != null && pars.length != existant.pars.size) Discret("Les cartes déjà jouées garderont leurs ${existant.pars.size} trous.")
+                if (existant != null) Discret("Les cartes déjà jouées ne changent pas.")
             }
             Cadre("Par de chaque trou") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

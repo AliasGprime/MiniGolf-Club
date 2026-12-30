@@ -1,5 +1,8 @@
 package io.github.aliasgprime.minigolfclub.ui
 
+import androidx.core.graphics.toColorInt
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -67,5 +70,12 @@ private val Balles = listOf(
     0xFF257DE0, 0xFFF47230, 0xFF00B894, 0xFFF2A600, 0xFFEE7FAC, 0xFF6A4CE2, 0xFFEC4647, 0xFF7A8794,
 ).map { Color(it) }
 
+/** Couleurs offertes pour un joueur, dans la forme écrite au fichier. */
+val CouleursOffertes = Balles.map { "#%06X".format(it.toArgb() and 0xFFFFFF) }
+
 /** Couleur de balle d'un joueur : un repère, toujours accompagné du nom. */
-fun couleurBalle(joueurId: Int) = Balles[Math.floorMod(joueurId - 1, Balles.size)]
+fun couleurBalle(joueurId: Int, choisie: String? = null): Color =
+    choisie?.let { runCatching { Color(it.toColorInt()) }.getOrNull() } ?: Balles[Math.floorMod(joueurId - 1, Balles.size)]
+
+/** Couleurs des joueurs de la base, pour que [Balle] n'ait besoin que du numéro. */
+val LocalCouleurs = compositionLocalOf<Map<Int, Color>> { emptyMap() }

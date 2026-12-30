@@ -56,15 +56,17 @@ fun Application(depot: Depot, maj: MiseAJour) {
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) { maj.chercherALOuverture() }
 
-    NavHost(nav, ACCUEIL) {
+    val couleurs = remember(base) { base.joueurs.associate { it.id to couleurBalle(it.id, it.couleur) } }
+    CompositionLocalProvider(LocalCouleurs provides couleurs) { NavHost(nav, ACCUEIL) {
         composable(ACCUEIL) { Accueil(club, depot, maj, nav) }
         composable("joueur/{id}") { e -> EcranJoueur(club, e.id(), depot, nav) }
         composable("parcours/{id}") { e -> EcranParcours(club, e.id(), depot, nav) }
         composable("parcours-edition/{id}") { e -> EcranEditionParcours(club, e.id(), depot, nav) }
-        composable("nouvelle") { EcranNouvellePartie(club, depot, nav) }
-        composable("partie/{id}") { e -> EcranPartie(club, e.id(), depot, nav) }
+        composable("nouvelle") { EcranNouvellePartie(club, null, depot, nav) }
+        composable("reglages/{id}") { e -> EcranNouvellePartie(club, e.id(), depot, nav) }
+        composable("partie/{id}?trou={trou}") { e -> EcranPartie(club, e.id(), e.arguments?.getString("trou")?.toIntOrNull(), depot, nav) }
         composable("carte/{id}") { e -> EcranCarte(club, e.id(), depot, nav) }
-    }
+    } }
 
     // Jamais par-dessus une partie en cours.
     if (route == ACCUEIL) DialogueMiseAJour(maj)
@@ -135,6 +137,16 @@ private fun MenuBase(base: Base, depot: Depot, maj: MiseAJour) {
             }
         }
     }
+    val exporterCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) portee.launch {
+            message = try {
+                contexte.ecrire(uri, withContext(Dispatchers.Default) { Csv.ecrire(Club(depot.base.value)) })
+                "Le tableau est exporté."
+            } catch (_: Exception) {
+                "L'exportation a échoué."
+            }
+        }
+    }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) portee.launch {
             try {
@@ -160,6 +172,11 @@ private fun MenuBase(base: Base, depot: Depot, maj: MiseAJour) {
                 // Certains gestionnaires de fichiers ne reconnaissent pas le type JSON.
                 { ouvert = false; importer.launch(arrayOf("*/*")) },
                 leadingIcon = { Icon(Icons.Filled.Download, null) },
+            )
+            DropdownMenuItem(
+                { Text("Exporter pour Excel (CSV)") },
+                { ouvert = false; exporterCsv.launch("minigolf-club-${LocalDate.now()}.csv") },
+                leadingIcon = { Icon(Icons.Filled.TableChart, null) },
             )
             DropdownMenuItem(
                 { Text("Chercher une mise à jour") },
